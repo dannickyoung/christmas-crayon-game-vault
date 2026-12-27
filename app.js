@@ -65,7 +65,7 @@ function hearPeers(c) {
       for (const a of p.presence.q) {
         if (!a || typeof a.by !== 'string' || !(a.m > (S.seen[a.by] || 0))) continue;
         S.seen = { ...S.seen, [a.by]: Math.min(a.m, Date.now() + 6e5) };
-        if (!p.isMe && ['end', 'reset', 'takeover'].includes(a.t) && !(a.t === 'end' && S.game?.phase === 'over')) continue;
+        if (!p.isMe && ['end', 'reset', 'takeover', 'undo', 'goal'].includes(a.t) && !(a.t === 'end' && S.game?.phase === 'over')) continue;
         if (!p.isMe && ['join', 'leave'].includes(a.t) && a.id !== a.by) continue;
         apply(a);
       }
@@ -85,8 +85,9 @@ async function reload() { // the referee picks up the saved night
 function take(n, force) {
   if (!force && n.v <= S.v) return; const o = S; S = n; const g = S.game, og = o.game;
   if (!g || !og || g.id !== og.id || g.phase !== og.phase || g.up !== og.up || g.black !== og.black) { ui.sel = []; ui.lie = null; }
-  if (g && og && g.id === og.id) sounds(g, og); if (g && !og) { ui.setup = null; ui.help = null; }
+  if (g && og && g.id === og.id) sounds(g, og); if (g && !og) { ui.setup = null; ui.help = null; ui.card = false; }
   if (!g && og) held = null; render();
+  if (g && og && g.id === og.id && g.phase !== 'over') document.querySelectorAll('.bar .sc b').forEach((b, t) => { const d = g.score[t] - og.score[t]; if (d > 0) { b.classList.add('pop'); b.insertAdjacentHTML('beforeend', `<i class="plus">+${d}</i>`); } });
 }
 
 // ---------- sound ----------
@@ -146,15 +147,43 @@ function lobby() {
   <div class="row">${local() ? uib('Play on separate phones', 'live', 'plain') : uib('Play on one phone instead', 'local', 'plain')}${!local() && PARTY?.code ? uib('Leave this party', 'leave', 'plain') : ''}</div></main>`;
 }
 const qr = t => { if (qr.t !== t) { const q = window.qrcode(0, 'M'); q.addData(t); q.make(); qr.t = t; qr.s = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } return qr.s; };
+// ---------- the scoreboard ----------
+const STAR = '<svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3 6.6 7.2.8-5.400 4.900 1.600 7.100L12 17.800l-6.400 3.600 1.600-7.100L1.800 9.400 9 8.600z"/></svg>';
+const CROWN = '<svg class="crown" viewBox="0 0 32 24" aria-hidden="true"><path d="M4 21L2 7l7.500 5L16 2.500 22.500 12 30 7l-2 14z"/></svg>';
+const stars = n => `<span class="stars" role="img" aria-label="${n} star${n === 1 ? '' : 's'}">${STAR.repeat(n)}</span>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function raceLine(t) {
+  if (t.champ >= 0) return `<b>${tn(t.champ)}</b> are the Champions of Christmas!`;
+  const aim = t.goal ? `First to ${t.goal} stars wins the night.` : 'Most stars wins the night.';
+  if (!t.rows.length) return `${aim} Win a game to earn 3.`;
+  if (t.lead < 0) return `All square. ${aim}`;
+  const gap = t.stars[t.lead] - t.stars[1 - t.lead], need = t.goal - t.stars[t.lead];
+  return `<b>${tn(t.lead)}</b> lead by ${gap}${t.run > 2 && t.runT === t.lead ? `, with ${t.run} wins in a row` : ''}. ${t.goal && need <= 3 ? 'One more win takes the night!' : aim}`;
+}
+function board(t = V.standings(S)) {
+  const max = t.goal || Math.max(10, ...t.stars);
+  return `<section class="tally" aria-label="Scoreboard">${[0, 1].map(k => `<div class="side c${k}">${(t.champ >= 0 ? t.champ : t.lead) === k ? CROWN : ''}<h2>${tn(k)}</h2><p class="total">${t.stars[k]}${STAR}</p><small>${team(S, k).map(nm).join(' and ')}</small><small>${plural(t.wins[k], 'game')} won</small><div class="track"><i style="width:${Math.min(100, t.stars[k] / max * 100)}%"></i></div></div>`).join('')}<p class="race">${raceLine(t)}</p></section>`;
+}
 function vault() {
-  return `<main class="wrap"><div class="vhead"><div class="vicon">${ART.vault}</div><div><h1>The vault is open</h1><p>${tn(0)} <b>${S.night[0]}</b> games, ${tn(1)} <b>${S.night[1]}</b></p></div></div>
-  <div class="grid">${ORDER.map(id => `<article class="tile t-${G[id].tint}"><button type="button" class="open" data-u="setup:${id}"><span class="ic">${ART.icons[id]}</span><b>${G[id].name}</b><small>${G[id].tag}</small></button><button type="button" class="qm" data-u="help:${id}" aria-label="How to play ${G[id].name}">?</button></article>`).join('')}</div>
-  <div class="row">${btn('Change teams', { t: 'page', lobby: true })}${S.hist.length && (owner || local()) ? btn('Reset scores', { t: 'reset' }) : ''}</div>
+  const t = V.standings(S), last = {}; t.rows.forEach(r => last[r.id] = r.w);
+  return `<main class="wrap"><h1 class="vh">The vault is open</h1>${board(t)}${uib('Score card', 'scores', 'cardbtn')}
+  <div class="grid">${ORDER.map(id => `<article class="tile t-${G[id].tint}">${last[id] === undefined ? '' : `<span class="won ${last[id] < 0 ? '' : 'c' + last[id]}">${last[id] < 0 ? 'Draw' : 'Won'}<span class="sr"> ${last[id] < 0 ? '' : 'by ' + tn(last[id])}</span></span>`}<button type="button" class="open" data-u="setup:${id}"><span class="ic">${ART.icons[id]}</span><b>${G[id].name}</b><small>${G[id].tag}</small></button><button type="button" class="qm" data-u="help:${id}" aria-label="How to play ${G[id].name}">?</button></article>`).join('')}</div>
+  <div class="row">${btn('Change teams', { t: 'page', lobby: true })}</div>
   <p class="fine">Homemade party games for friends, with our own cards and drawings.</p></main>`;
+}
+function scoreCard() {
+  const t = V.standings(S), boss = owner || local(), idle = !S.game || S.game.phase === 'over';
+  const rows = t.rows.map((r, i) => `<li><span class="ic">${ART.icons[r.id]}</span><div><b>${G[r.id].name}</b><small>${r.w < 0 ? 'Draw' : tn(r.w) + ' won'}, ${r.score[0]} to ${r.score[1]}</small></div>${[0, 1].map(k => `<span class="got c${k}" aria-label="${tn(k)}: ${plural(r.got[k], 'star')}">+${r.got[k]}</span>`).join('')}</li>`).reverse().join('');
+  return `<div class="veil" data-u="close"><section class="sheet scorecard" role="dialog" aria-modal="true" aria-label="Score card"><h2>Score card</h2>${board(t)}
+  ${rows ? `<ol class="games">${rows}</ol>` : '<p>No games finished yet. Pick one from the vault.</p>'}
+  <h3>How to earn stars</h3><ul class="how"><li>${stars(3)}<span>Win a game</span></li><li>${stars(1)}<span>Each, for a draw</span></li><li>${stars(1)}<span>Landslide: win with at least double their score</span></li><li>${stars(1)}<span>So close: lose by a single point, or by a tenth in big-score games</span></li><li>${stars(1)}<span>Comeback: win when you’re 3 or more stars behind</span></li></ul>
+  ${boss ? `<fieldset><legend>Stars to win the night</legend>${V.GOALS.map(n => `<button type="button" class="chip ${t.goal === n ? 'on' : ''}" aria-pressed="${t.goal === n}" data-a="${esc(JSON.stringify({ t: 'goal', n }))}">${n || 'No limit'}</button>`).join('')}</fieldset>` : ''}
+  ${boss && idle && t.rows.length ? (ui.sure ? `<div class="note"><b>${ui.sure === 'undo' ? `Remove the last result, ${G[t.rows.at(-1).id].name}?` : 'Clear every result and start again?'}</b><div class="row">${uib('Keep it', 'sure:')}${uib(ui.sure === 'undo' ? 'Remove it' : 'Start a new night', 'wipe:' + ui.sure, 'red')}</div></div>` : `<div class="row">${uib('Undo last game', 'sure:undo', 'small')}${uib('Start a new night', 'sure:reset', 'small')}</div>`) : ''}
+  ${uib('Close', 'close', 'red big')}</section></div>`;
 }
 const cfgOf = id => { const c = {}; for (const k in G[id].cfg) c[k] = (ui.cfg[id] || {})[k] ?? G[id].cfg[k].def; return c; };
 function sheet() {
-  const id = ui.help || ui.setup; if (!id) return ''; const d = G[id], c = cfgOf(id);
+  if (ui.card) return scoreCard(); const id = ui.help || ui.setup; if (!id) return ''; const d = G[id], c = cfgOf(id);
   return `<div class="veil" data-u="close"><section class="sheet t-${d.tint}" role="dialog" aria-modal="true" aria-label="${d.name}"><span class="ic">${ART.icons[id]}</span><h2>${ui.help ? 'How to play ' : ''}${d.name}</h2>
   ${ui.help ? `<ol class="rules">${d.help.map(h => `<li>${h}</li>`).join('')}</ol>${uib('Got it', 'close', 'red big')}` : `<p>${d.tag}.${d.adult ? ' Adults only.' : ''}</p>${Object.entries(d.cfg).map(([k, o]) => `<fieldset><legend>${o.label}</legend>${o.opts.filter((p, i) => o.opts.findIndex(r => r[0] === p[0]) === i).map(([v, l]) => `<button type="button" class="chip ${c[k] === v ? 'on' : ''}" aria-pressed="${c[k] === v}" data-u="${esc('cfg:' + id + ':' + k + ':' + JSON.stringify(v))}">${l}</button>`).join('')}</fieldset>`).join('')}
   <div class="row">${uib('How to play', 'help:' + id)}${btn('Start game', { t: 'start', id, cfg: c }, 'red big')}</div>${uib('Close', 'close', 'plain')}`}</section></div>`;
@@ -275,13 +304,27 @@ const SCREEN = {
 const fishClue = clueScreen({ verb: 'gives clues', tip: 'Same slips, new rules each round.', play: (g, a, m) => a ? `${turnline(g.team, `Make ${nm(m)} say it`)}${word(g.card)}${gp(g, a)}` : hidden(g, m, `${nm(g.up)} is up. ${nm(m)}, start guessing!`) });
 
 function over(g) {
-  const w = g.winner; return `<div class="end"><span class="ic">${ART.icons[g.id]}</span><h1>${w < 0 ? 'It’s a draw' : `${tn(w)} win!`}</h1><p>${w < 0 ? 'Nobody gets bragging rights.' : `${team(S, w).map(nm).join(' and ')} take ${G[g.id].name}.`}</p>${g.id === 'codenames' ? cnGrid(g, true) : ''}<p class="pts">Tonight: ${tn(0)} ${S.night[0]}, ${tn(1)} ${S.night[1]}</p><div class="row">${btn('Play again', { t: 'again' })}${btn('Back to the vault', { t: 'home' }, 'red big')}</div></div>`;
+  const w = g.winner, t = V.standings(S), r = t.rows.at(-1), crowned = t.champ >= 0 && t.champAt === t.rows.length - 1, boss = owner || local(); if (!r) return `<div class="end"><h1>Game over</h1>${btn('Back to the vault', { t: 'home' }, 'red big')}</div>`;
+  const award = k => `<div class="award c${k}"><h2>${tn(k)}</h2><p class="final">${r.score[k]}</p>${r.got[k] ? `<div class="gain">${stars(r.got[k])}</div>${r.why[k].map(([n, v]) => `<small>${n} +${v}</small>`).join('')}` : '<small>No stars this time</small>'}</div>`;
+  return `<div class="end result">${crowned ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 22 }, (_, i) => `<i style="left:${(i * 41) % 100}%;animation-delay:${(i * 137) % 1300}ms"></i>`).join('')}</div>${CROWN}<h1>Champions of Christmas!</h1><p class="champs"><b>${tn(t.champ)}</b><br>${team(S, t.champ).map(nm).join(' and ')} win the night with ${t.stars[t.champ]} stars.</p>`
+    : `<span class="ic">${ART.icons[g.id]}</span><h1 class="w${w}">${w < 0 ? 'It’s a draw' : `${tn(w)} win!`}</h1><p>${w < 0 ? 'A star each, and nobody gets bragging rights.' : `${team(S, w).map(nm).join(' and ')} take ${G[g.id].name}.`}</p>`}
+  <div class="awards">${award(0)}${award(1)}</div>${g.id === 'codenames' ? cnGrid(g, true) : ''}<h3>${crowned ? 'Final standings' : 'The night so far'}</h3>${board(t)}
+  <div class="row foot">${crowned && boss ? uib('Start a new night', 'wipe:reset') : btn('Play again', { t: 'again' })}${btn(crowned ? 'Keep playing' : 'Back to the vault', { t: 'home' }, 'red big')}</div></div>`;
 }
+// what the running game is counting towards
+function aim(g) {
+  const c = g.cfg; if (c.target) return `First to ${c.target}`;
+  if (g.id === 'feud') return `Round ${Math.min(g.round + 1, c.rounds)} of ${c.rounds}${g.mult > 1 ? `, points ×${g.mult}` : ''}`;
+  if (g.id === 'codenames') return 'Find all your words';
+  if (c.rounds && g.id !== 'sync' && g.turn >= 0) return `Turn ${Math.min(g.turn + 1, c.rounds * 4)} of ${c.rounds * 4}`;
+  return '';
+}
+const fill = (g, t) => { const max = g.cfg.target || (g.id === 'codenames' ? g.key.filter(k => k === t).length : 0); return max ? `<i class="fill" style="width:${Math.min(100, g.score[t] / max * 100)}%"></i>` : ''; };
 function gameView() { ui.gating = false;
   const g = S.game, d = G[g.id], A = actor();
   const live = g.phase !== 'over', T = S.deadline || S.paused;
-  const bar = `<header class="bar"><div class="sc c0"><small>${tn(0)}</small><b>${g.score[0]}</b></div><button type="button" id="clock" class="clock" ${T && live ? `data-a='{"t":"${S.paused ? 'resume' : 'pause'}"}'` : 'disabled'} aria-label="Timer, tap to pause"></button><div class="sc c1"><small>${tn(1)}</small><b>${g.score[1]}</b></div></header>
-  <nav class="tools"><b>${d.name}</b><button type="button" class="qm" data-u="help:${g.id}" aria-label="How to play">?</button>${live ? btn('Skip', { t: 'skip', n: g.n }, 'small') : ''}${uib(muted ? 'Sound off' : 'Sound on', 'mute', 'small')}${live && (owner || local()) ? uib('End', 'askend', 'small') : ''}</nav>`;
+  const bar = `<header class="bar"><div class="sc c0${g.score[0] > g.score[1] ? ' lead' : ''}"><small>${tn(0)}</small><b>${g.score[0]}</b>${fill(g, 0)}</div><button type="button" id="clock" class="clock" ${T && live ? `data-a='{"t":"${S.paused ? 'resume' : 'pause'}"}'` : 'disabled'} aria-label="Timer, tap to pause"></button><div class="sc c1${g.score[1] > g.score[0] ? ' lead' : ''}"><small>${tn(1)}</small><b>${g.score[1]}</b>${fill(g, 1)}</div></header>
+  <nav class="tools"><b>${d.name}${live && aim(g) ? `<small>${aim(g)}</small>` : ''}</b><button type="button" class="qm" data-u="help:${g.id}" aria-label="How to play">?</button>${live ? btn('Skip', { t: 'skip', n: g.n }, 'small') : ''}${uib(muted ? 'Sound off' : 'Sound on', 'mute', 'small')}${live && (owner || local()) ? uib('End', 'askend', 'small') : ''}</nav>`;
   let body;
   if (!live) body = over(g);
   else if (S.paused) body = `<div class="end"><h2>Paused</h2>${btn('Carry on', { t: 'resume' }, 'red huge')}</div>`;
@@ -431,12 +474,12 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => pen = 
 
 // ---------- taps, typing, forms ----------
 const UI = {
-  local() { mode = 'local'; store.set('mode', 'local'); if (owner) room?.presence({ away: 1 }).catch(() => {}); S = store.get('local') || V.fresh(); held = null; ui.pick = null; },
+  local() { mode = 'local'; store.set('mode', 'local'); if (owner) room?.presence({ away: 1 }).catch(() => {}); S = { ...V.fresh(), ...store.get('local') }; held = null; ui.pick = null; },
   async share() { const d = { title: 'Christmas Crayon Game Vault', text: `Join my party! Code: ${PARTY.code}`, url: PARTY.link }; try { if (navigator.share) return await navigator.share(d); await navigator.clipboard.writeText(PARTY.link); toast('Link copied'); } catch (e) { if (e.name !== 'AbortError') toast(`Tell them the code: ${PARTY.code}`); } },
   leave() { if (!owner && S.players.some(p => p.id === me)) send({ t: 'leave', id: me }); setTimeout(PARTY.leave, 400); },
   live() { mode = 'live'; store.set('mode', 'live'); if (owner) room?.presence({ away: null }).catch(() => {}); held = null; ui.pick = null; S = store.get('backup') && owner ? store.get('backup') : V.fresh(); boot2(); },
   iam(id) { me = id; store.set('pid', id); room?.presence({ pid: me }); }, seat(k) { k = +k; const p = S.players.find(p => p.seat === k); if (!ui.pick) { if (p) ui.pick = p.id; } else { if (p?.id !== ui.pick) send({ t: 'seat', id: ui.pick, k }); ui.pick = null; } },
-  setup(id) { ui.setup = id; ui.help = null; }, help(id) { ui.help = id; }, close() { if (ui.help) ui.help = null; else ui.setup = null; },
+  setup(id) { ui.setup = id; ui.help = null; }, help(id) { ui.help = id; }, scores() { ui.card = true; ui.sure = ''; }, sure(k) { ui.sure = k; }, wipe(k) { ui.sure = ''; ui.card = false; send({ t: k }); if (S.game) send({ t: 'end' }); }, close() { if (ui.card) { ui.card = false; ui.sure = ''; } else if (ui.help) ui.help = null; else ui.setup = null; },
   cfg(v) { const [id, k, ...r] = v.split(':'); (ui.cfg[id] ||= {})[k] = JSON.parse(r.join(':')); },
   card(i) { i = +i; const k = ui.sel.indexOf(i), n = S.game.pick; if (k >= 0) ui.sel.splice(k, 1); else { while (ui.sel.length >= n) ui.sel.pop(); ui.sel.push(i); } },
   gate(id) { held = id; ui.sel = []; drafts = {}; if (local() && S.deadline) S.deadline = Date.now() + S.total * 1000; }, mute() { muted = !muted; store.set('mute', muted); }, askend() { ui.end = true; }, noend() { ui.end = false; },
@@ -514,6 +557,6 @@ if (PARTY) {
   }, 2000);
 }
 $('#defs').innerHTML = ART.defs;
-if (local()) S = store.get('local') || V.fresh();
+if (local()) S = { ...V.fresh(), ...store.get('local') };
 drafts.name = store.get('name') || ''; render(); boot2();
 }

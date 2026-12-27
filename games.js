@@ -340,7 +340,27 @@ G.lie = { name: 'Two Truths and a Lie', tag: 'Spot your friends’ fibs', tint: 
 
 const ORDER = ['taboo', 'headsup', 'cah', 'codenames', 'wavelength', 'pictionary', 'charades', 'fishbowl', 'catchphrase', 'five', 'feud', 'trivia', 'sync', 'lie'];
 
-const fresh = () => ({ v: 0, players: [], teams: ['Team Tinsel', 'Team Gravy'], night: [0, 0], hist: [], used: {}, seen: {}, open: true, game: null, deadline: 0, total: 0, paused: 0 });
+// ---------- the night: stars per game, worked out from the list of results ----------
+const GOALS = [10, 15, 25, 0]; // stars that win the night; 0 plays on forever
+function standings(s) {
+  const goal = s.goal ?? 15, stars = [0, 0], wins = [0, 0], rows = []; let champ = -1, champAt = -1, run = 0, runT = -1;
+  s.hist.forEach((r, i) => {
+    const got = [0, 0], why = [[], []], add = (t, n, w) => { got[t] += n; why[t].push([w, n]); }, w = r.w;
+    if (w < 0) { add(0, 1, 'Draw'); add(1, 1, 'Draw'); runT = -1; run = 0; }
+    else {
+      const l = 1 - w, W = r.score[w], L = r.score[l];
+      add(w, 3, 'Win');
+      if (W >= 3 && W >= 2 * L) add(w, 1, 'Landslide');
+      if (stars[l] - stars[w] >= 3) add(w, 1, 'Comeback');
+      if (W >= 3 && W > L && W - L <= Math.max(1, W * .1)) add(l, 1, 'So close');
+      wins[w]++; run = runT === w ? run + 1 : 1; runT = w;
+    }
+    stars[0] += got[0]; stars[1] += got[1]; rows.push({ ...r, got, why });
+    if (champ < 0 && goal && Math.max(...stars) >= goal && stars[0] !== stars[1]) { champ = stars[0] > stars[1] ? 0 : 1; champAt = i; }
+  });
+  return { goal, stars, wins, rows, champ, champAt, run, runT, lead: stars[0] === stars[1] ? -1 : stars[0] > stars[1] ? 0 : 1 };
+}
+const fresh = () => ({ goal: 15, v: 0, players: [], teams: ['Team Tinsel', 'Team Gravy'], night: [0, 0], hist: [], used: {}, seen: {}, open: true, game: null, deadline: 0, total: 0, paused: 0 });
 const full = s => [0, 1, 2, 3].every(k => at(s, k));
 
 // Mutates s. Returns true if anything may have changed.
@@ -366,7 +386,9 @@ function reduce(s, a, x) {
     }
     case 'end': if (!g) return false; s.game = null; clock(s, x, 0); return true;
     case 'again': return !!g && !live && reduce(s, { t: 'start', id: g.id, cfg: g.cfg }, x);
-    case 'reset': s.night = [0, 0]; s.hist = []; return true;
+    case 'goal': if (!GOALS.includes(a.n)) return false; s.goal = a.n; return true;
+    case 'undo': { if (live || !s.hist.length) return false; const r = s.hist.pop(); if (r.w >= 0) s.night[r.w]--; if (g) { s.game = null; clock(s, x, 0); } return true; }
+    case 'reset': if (live) return false; s.night = [0, 0]; s.hist = []; return true;
     case 'pause': if (!live || s.paused || !s.deadline) return false; s.paused = Math.max(1, s.deadline - x.now); s.deadline = 0; return true;
     case 'resume': if (!s.paused) return false; s.deadline = x.now + s.paused; s.paused = 0; return true;
     case 'skip': if (!live || (a.ph && a.ph !== g.phase)) return false; if (a.n !== undefined && g.n !== undefined && a.n !== g.n) return false; if (s.paused) { s.deadline = x.now + s.paused; s.paused = 0; } def.skip(s, g, x); return true;
@@ -375,5 +397,5 @@ function reduce(s, a, x) {
   if (!live || s.paused || !def.act[a.t] || !Object.hasOwn(def.act, a.t) || (a.ph && a.ph !== g.phase)) return false;
   def.act[a.t](s, g, x, a); return true;
 }
-root.VAULT = { G, ORDER, fresh, reduce, at, seatOf, teamOf, mate, team, all, full, spy, op, left, blanks, feudMatch, clean, upId };
+root.VAULT = { GOALS, standings, G, ORDER, fresh, reduce, at, seatOf, teamOf, mate, team, all, full, spy, op, left, blanks, feudMatch, clean, upId };
 })(typeof window !== 'undefined' ? window : globalThis);
