@@ -15,7 +15,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.4 "Patrick Ha
 #app{min-height:100%;display:flex;flex-direction:column}
 h1,h2,h3{font-family:"Love Ya Like A Sister","Patrick Hand",cursive;line-height:1.08;margin:0;text-wrap:balance;font-weight:400}
 h1{font-size:34px}h2{font-size:26px}h3{font-size:20px}p{margin:0}
-svg{display:block;width:100%;height:100%}
+svg,.art{display:block;width:100%;height:100%}.art{object-fit:cover;object-position:50% 100%;-webkit-user-drag:none;pointer-events:none}.sent{opacity:.6}
 #defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}#defs svg{width:0;height:0}
 button,input{font:inherit;color:inherit}button{cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible{outline:4px solid var(--blue);outline-offset:2px}
@@ -33,7 +33,7 @@ input::placeholder{color:#746b78}
 .away{background:var(--yellow) var(--wax);padding:calc(8px + var(--t)) 16px 8px;text-align:center}
 .wait{text-align:center;padding:14px;color:#5b5260;font-size:20px}
 /* landing */
-.land{flex:1;display:flex;flex-direction:column;background:var(--paper)}.scene svg{position:absolute;inset:0}.scene{position:relative;flex:1 1 38vh;min-height:230px;max-height:62vh;overflow:hidden;background:#2f7fc4}
+.land{flex:1;display:flex;flex-direction:column;background:var(--paper)}.scene .art{position:absolute;inset:0}.scene{position:relative;flex:1 1 38vh;min-height:230px;max-height:62vh;overflow:hidden;background:#2f7fc4}
 .door{padding:16px 20px calc(18px + var(--b));display:grid;gap:12px;text-align:center;width:100%;max-width:520px;margin:0 auto}.door h1{font-size:clamp(32px,9.4vw,46px);color:var(--red)}.lead{font-size:19px}.door form{display:grid;gap:10px}.door form input{text-align:center;font-size:24px;min-height:58px}
 .wheel{animation:spin 9s ease-in-out infinite}@keyframes spin{0%,55%{transform:rotate(0)}75%,100%{transform:rotate(360deg)}}
 /* lobby */
@@ -85,10 +85,10 @@ input[type=range]{width:100%;height:56px;accent-color:var(--red);margin:0;touch-
 .qr{width:190px;margin:8px auto}.qr svg{display:block;width:100%;height:auto}.or{margin:14px 0 4px;text-align:center}#code{text-transform:uppercase}.tip{text-align:left}.tip summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}.small{font-size:16px}
 @media(max-height:700px){.play{gap:9px}.tcard ul{padding:4px 0}.buzz{min-height:84px!important}}
 @media(min-width:720px){.grid{grid-template-columns:repeat(3,1fr)}#app:has(.grid) .wrap{max-width:900px}}
-@media(prefers-reduced-motion:reduce){.wheel{animation:none}}
+
 </style></head><body>
 <div id="defs"></div><div id="app"></div>
 <div id="stage" hidden><button type="button" id="spause" class="b small" data-a='{"t":"pause"}'>Pause</button><div id="stime"></div><div id="sword"></div><div id="shint"></div></div>
 <div id="flash" aria-hidden="true"></div><div id="toast" role="status"></div><div id="net" role="status"></div>
-<script src="net.js?v=1798353625"></script><script src="qrcode.js?v=1798353625"></script><script src="art.js?v=1798353625"></script><script src="decks-taboo.js?v=1798353625"></script><script src="decks-words.js?v=1798353625"></script><script src="decks-party.js?v=1798353625"></script><script src="games.js?v=1798353625"></script><script src="app.js?v=1798353625"></script>
+<script src="net.js?v=1798354496"></script><script src="qrcode.js?v=1798354496"></script><script src="art.js?v=1798354496"></script><script src="decks-taboo.js?v=1798354496"></script><script src="decks-words.js?v=1798354496"></script><script src="decks-party.js?v=1798354496"></script><script src="games.js?v=1798354496"></script><script src="app.js?v=1798354496"></script>
 </body></html>

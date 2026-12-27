@@ -457,7 +457,7 @@ document.addEventListener('click', e => {
   }
   const a = JSON.parse(b.dataset.a), g = S.game; if (a.t === 'home') a.t = 'end';
   if (a.t === 'end') ui.end = false; if (a.t === 'leave') ui.pick = null;
-  if (g && !['pause', 'resume', 'end', 'again'].includes(a.t)) a.ph = g.phase; send(a);
+  if (g && !['pause', 'resume', 'end', 'again'].includes(a.t)) a.ph = g.phase; if (!boss()) { b.classList.add('sent'); setTimeout(() => b.classList.remove('sent'), 900); } send(a);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { UI.close(); ui.end = false; render(); } });
 let teamT; document.addEventListener('input', e => {
