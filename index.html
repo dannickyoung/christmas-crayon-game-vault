@@ -2,7 +2,9 @@
 <html lang="en"><head><meta charset="utf-8">
 <title>Christmas Crayon Game Vault</title>
 <meta name="robots" content="noindex">
-<meta name="description" content="14 Christmas party games for four players and one phone.">
+<meta name="description" content="14 Christmas party games for four friends, each on their own phone.">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Game Vault"><meta name="theme-color" content="#fffdf7">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Love+Ya+Like+A+Sister&family=Patrick+Hand&display=swap">
 <style>
@@ -31,7 +33,7 @@ input::placeholder{color:#746b78}
 .away{background:var(--yellow) var(--wax);padding:calc(8px + var(--t)) 16px 8px;text-align:center}
 .wait{text-align:center;padding:14px;color:#5b5260;font-size:20px}
 /* landing */
-.land{flex:1;display:flex;flex-direction:column;background:var(--paper)}.scene{flex:1 1 46vh;min-height:270px;max-height:62vh;overflow:hidden;background:#2f7fc4}
+.land{flex:1;display:flex;flex-direction:column;background:var(--paper)}.scene svg{position:absolute;inset:0}.scene{position:relative;flex:1 1 38vh;min-height:230px;max-height:62vh;overflow:hidden;background:#2f7fc4}
 .door{padding:16px 20px calc(18px + var(--b));display:grid;gap:12px;text-align:center;width:100%;max-width:520px;margin:0 auto}.door h1{font-size:clamp(32px,9.4vw,46px);color:var(--red)}.lead{font-size:19px}.door form{display:grid;gap:10px}.door form input{text-align:center;font-size:24px;min-height:58px}
 .wheel{animation:spin 9s ease-in-out infinite}@keyframes spin{0%,55%{transform:rotate(0)}75%,100%{transform:rotate(360deg)}}
 /* lobby */
@@ -78,12 +80,15 @@ input[type=range]{width:100%;height:56px;accent-color:var(--red);margin:0;touch-
 /* sideways stage */
 #stage{position:fixed;left:50%;top:50%;z-index:30;background:var(--blue) var(--wax);color:#fff;container-type:size;display:grid;place-items:center;text-align:center;border:0;padding:0;user-select:none;-webkit-user-select:none}#stage[hidden]{display:none}#stage.ok{background:var(--green) var(--wax)}#stage.no{background:#c25a00 var(--wax)}#sword{font-family:"Love Ya Like A Sister",cursive;line-height:1.02;padding:0 5cqw;text-wrap:balance}#shint{position:absolute;bottom:5cqh;left:0;right:0;font-size:18px}#spause{position:absolute;top:3cqh;left:max(3cqw,12px);z-index:1;color:var(--ink)}#stime{pointer-events:none;position:absolute;top:4cqh;left:0;right:0;font-size:26px}
 #flash,#toast{position:fixed;z-index:40;pointer-events:none;opacity:0}#flash{inset:0;display:grid;place-content:center;font:400 64px/1 "Love Ya Like A Sister",cursive}#flash.on{opacity:.94}#toast{left:16px;right:16px;bottom:calc(24px + var(--b));background:var(--ink);color:#fff;border-radius:14px;padding:12px 16px;text-align:center}#toast.on{opacity:1}
+#net{position:fixed;z-index:35;left:0;right:0;bottom:0;padding:8px 16px calc(8px + var(--b));background:var(--ink);color:#fff;text-align:center}#net:empty{display:none}
+.code{display:flex;justify-content:center;gap:6px;margin:6px 0}.code b{font:400 34px/1 "Love Ya Like A Sister",cursive;background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:var(--wob);padding:9px 0;width:48px;text-align:center}
+.qr{width:190px;margin:8px auto}.qr svg{display:block;width:100%;height:auto}.or{margin:14px 0 4px;text-align:center}#code{text-transform:uppercase}.tip{text-align:left}.tip summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700}.small{font-size:16px}
 @media(max-height:700px){.play{gap:9px}.tcard ul{padding:4px 0}.buzz{min-height:84px!important}}
 @media(min-width:720px){.grid{grid-template-columns:repeat(3,1fr)}#app:has(.grid) .wrap{max-width:900px}}
 @media(prefers-reduced-motion:reduce){.wheel{animation:none}}
 </style></head><body>
 <div id="defs"></div><div id="app"></div>
 <div id="stage" hidden><button type="button" id="spause" class="b small" data-a='{"t":"pause"}'>Pause</button><div id="stime"></div><div id="sword"></div><div id="shint"></div></div>
-<div id="flash" aria-hidden="true"></div><div id="toast" role="status"></div>
-<script>window.STANDALONE=true</script><script src="art.js"></script><script src="decks-taboo.js"></script><script src="decks-words.js"></script><script src="decks-party.js"></script><script src="games.js"></script><script src="app.js"></script>
+<div id="flash" aria-hidden="true"></div><div id="toast" role="status"></div><div id="net" role="status"></div>
+<script src="net.js?v=1798353625"></script><script src="qrcode.js?v=1798353625"></script><script src="art.js?v=1798353625"></script><script src="decks-taboo.js?v=1798353625"></script><script src="decks-words.js?v=1798353625"></script><script src="decks-party.js?v=1798353625"></script><script src="games.js?v=1798353625"></script><script src="app.js?v=1798353625"></script>
 </body></html>

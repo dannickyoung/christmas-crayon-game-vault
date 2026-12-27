@@ -1,6 +1,6 @@
 // Screens, live sync and phone sensors. Rules live in games.js, cards in decks-*.js, pictures in art.js.
-// The artifact owner's page is the referee: it applies everyone's moves, saves to db live/state and broadcasts.
-// Friends send moves through room presence, which even view-only guests may use.
+// The host's page is the referee: it applies everyone's moves, saves the night and broadcasts it.
+// Friends send moves through room presence. net.js carries the messages.
 {
 const V = window.VAULT, { G, ORDER, at, seatOf, teamOf, mate, team, all, full } = V;
 const $ = q => document.querySelector(q);
@@ -9,8 +9,10 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem('xv.' + k)
 const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join('');
 
 let me = store.get('pid') || rid(); store.set('pid', me);
-const WEB = !!window.STANDALONE; // the copy on a normal website: one shared phone, no Claude
-let mode = WEB || store.get('mode') === 'local' ? 'local' : 'live';
+const PARTY = window.PARTY; // party code, link and relays, from net.js
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const homeScreen = !!navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+let mode = store.get('mode') === 'local' ? 'local' : 'live';
 let S = V.fresh(), owner = false, lead = false, loaded = false, dead = false, room = null, db = null, skew = 0, skews = [];
 let held = null, drafts = {}, ui = { sel: [], help: null, setup: null, cfg: {}, pick: null, lie: null, num: 1 }, muted = !!store.get('mute');
 let lastN = Date.now(), q = [], peers = [];
@@ -43,8 +45,8 @@ async function save() {
 }
 let shoutT = 0;
 function shout() {
-  if (!room || local()) return; const { used, seen, ...rest } = S, t = JSON.stringify(rest), k = Math.ceil(t.length / 1100);
-  for (let i = 0; i < k; i++) room.emit('st', { v: S.v, i, k, s: t.slice(i * 1100, i * 1100 + 1100), now: Date.now() }).catch(() => {});
+  if (!room || local()) return; const { used, seen, ...rest } = S, t = JSON.stringify(rest), size = PARTY ? 30000 : 1100, k = Math.ceil(t.length / size);
+  for (let i = 0; i < k; i++) room.emit('st', { v: S.v, i, k, s: t.slice(i * size, (i + 1) * size), now: Date.now() }).catch(() => {});
 }
 let parts = { v: 0 };
 function hear(m) {
@@ -117,15 +119,19 @@ const inp = (id, ph, max, x = '') => `<input id="${id}" maxlength="${max}" place
 const wait = t => `<p class="wait">${t}</p>`;
 const turnline = (t, txt) => `<p class="turn t${t}">${txt}</p>`;
 
+const codeBox = c => `<p class="code" aria-label="Party code">${[...c].map(l => `<b>${l}</b>`).join('')}</p>`;
+const fullTip = () => isIOS && !homeScreen ? `<details class="note tip"><summary>Want it full screen?</summary><ol><li>In Safari, tap Share. It may be inside the ••• button.</li><li>Choose Add to Home Screen, then Add.</li><li>Open Game Vault from your Home Screen${PARTY?.code ? ` and type the code ${PARTY.code}` : ''}.</li></ol><p>Do this before you join. The Home Screen version starts fresh.</p></details>` : '';
 function landing() {
-  const inGame = S.players.some(p => p.id === me), seatsFull = S.players.length >= 4;
-  let st = '';
-  if (!local() && dead) st = `<div class="note">Pass one phone around and play all ${ORDER.length} games here. To join a live game on your own phone, ask the host to invite you by email, then open the link signed in to Claude.</div>`;
-  else if (!owner && room && !hostHere()) st = `<p class="wait">Waiting for the host to open the vault</p>`;
-  const back = seatsFull && !inGame ? `<div class="note"><b>All four spots are taken.</b> Already playing? Tap your name to come back.<div class="row">${S.players.map(p => uib(esc(p.name), 'iam:' + p.id, 'small')).join('')}</div></div>` : '';
-  return `<main class="land"><header class="scene">${ART.scene}</header><section class="paper door"><h1>Christmas Crayon Game Vault</h1><p class="lead">${ORDER.length} party games, four players, two teams.</p>
-  ${dead && !local() ? uib('Play on this phone', 'local', 'red big') : back || `<form data-f="join">${inp('name', 'Your name', 14, 'autocapitalize="words" enterkeyhint="go"')}<button class="b red big"${ui.joining ? ' disabled' : ''}>${ui.joining ? 'Joining…' : 'Join the party'}</button></form>`}${st}
-  ${dead && !local() ? '' : uib('Play on one phone instead', 'local', 'plain')}</section></main>`;
+  const inGame = S.players.some(p => p.id === me), seatsFull = S.players.length >= 4, party = PARTY?.code, name = inp('name', 'Your name', 14, 'autocapitalize="words" enterkeyhint="go"');
+  let st = '', form;
+  if (PARTY && !party) form = `<form data-f="party">${name}<button class="b red big" value="start">Start a party</button><p class="or">or join a friend’s</p><div class="inline">${inp('code', 'Party code', 5, 'autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"')}<button class="b green" value="join">Join</button></div></form>`;
+  else if (seatsFull && !inGame) form = `<div class="note"><b>All four spots are taken.</b> Already playing? Tap your name to come back.<div class="row">${S.players.map(p => uib(esc(p.name), 'iam:' + p.id, 'small')).join('')}</div></div>`;
+  else form = `<form data-f="join">${name}<button class="b red big"${ui.joining ? ' disabled' : ''}>${ui.joining ? 'Joining…' : 'Join the party'}</button></form>`;
+  if (party && !owner) st = !PARTY.up() ? wait('Connecting…') : !hostHere() ? wait('Looking for the host. Check the code, and ask them to keep the game open on their phone.') : '';
+  else if (!PARTY && !owner && room && !hostHere()) st = wait('Waiting for the host to open the vault');
+  return `<main class="land"><header class="scene">${ART.scene}</header><section class="paper door"><h1>Christmas Crayon Game Vault</h1>${party ? `<p class="lead">You’re joining party</p>${codeBox(party)}` : `<p class="lead">${ORDER.length} party games, four players, two teams.</p>`}
+  ${form}${st}${fullTip()}
+  ${party ? uib('Use a different code', 'leave', 'plain') : ''}${uib('Play on one phone instead', 'local', 'plain')}</section></main>`;
 }
 function lobby() {
   const seat = k => { const p = S.players.find(p => p.seat === k), on = ui.pick && ui.pick === p?.id;
@@ -136,9 +142,10 @@ function lobby() {
   <div class="teams">${[0, 1].map(t => `<section class="team c${t}"><label for="team${t}">Team name</label><input id="team${t}" data-team="${t}" maxlength="18" value="${tn(t)}" autocomplete="off">${seat(t * 2)}${seat(t * 2 + 1)}</section>`).join('')}</div>
   ${picked && (local() || owner || picked.id === me) ? `<div class="row">${btn('Remove ' + esc(picked.name), { t: 'leave', id: picked.id }, 'small')}${owner && !local() && picked.id !== me ? btn(picked.ghost ? 'They have a phone' : 'Play them from my phone', { t: 'takeover', id: picked.id, on: !picked.ghost }, 'small') : ''}</div>` : ''}
   ${add}<div class="row">${btn('Shuffle teams', { t: 'shuffle' }, '', n < 2)}${btn(full(S) ? 'Open the vault' : `${n} of 4 players in`, { t: 'page' }, 'red big', !full(S))}</div>
-  ${!local() && owner ? `<section class="note invite"><b>Getting friends in</b><ol><li>Tap Share and invite each friend by email. A public link only lets them watch.</li><li>They open it signed in to Claude, in Safari or Chrome so tilting works.</li><li>They type a name and they’re in.</li></ol><div class="row"><claude-share></claude-share></div><p>Your phone runs the games, so keep this page open.</p></section>` : ''}
-  <div class="row">${WEB ? '' : local() ? uib('Back to live play', 'live', 'plain') : uib('Play on one phone instead', 'local', 'plain')}</div></main>`;
+  ${!local() && PARTY?.code ? `<section class="note invite"><b>${n < 4 ? 'Get your friends in' : 'Party code'}</b>${codeBox(PARTY.code)}${n < 4 ? `<div class="qr">${qr(PARTY.link)}</div><p>Point a phone camera at the square, or send the link.</p>` : ''}<div class="row">${uib('Send the link', 'share', 'green big')}</div>${owner ? '<p>Your phone runs the games, so keep this page open and your screen on.</p>' : ''}</section>` : ''}
+  <div class="row">${local() ? uib('Play on separate phones', 'live', 'plain') : uib('Play on one phone instead', 'local', 'plain')}${!local() && PARTY?.code ? uib('Leave this party', 'leave', 'plain') : ''}</div></main>`;
 }
+const qr = t => { if (qr.t !== t) { const q = window.qrcode(0, 'M'); q.addData(t); q.make(); qr.t = t; qr.s = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } return qr.s; };
 function vault() {
   return `<main class="wrap"><div class="vhead"><div class="vicon">${ART.vault}</div><div><h1>The vault is open</h1><p>${tn(0)} <b>${S.night[0]}</b> games, ${tn(1)} <b>${S.night[1]}</b></p></div></div>
   <div class="grid">${ORDER.map(id => `<article class="tile t-${G[id].tint}"><button type="button" class="open" data-u="setup:${id}"><span class="ic">${ART.icons[id]}</span><b>${G[id].name}</b><small>${G[id].tag}</small></button><button type="button" class="qm" data-u="help:${id}" aria-label="How to play ${G[id].name}">?</button></article>`).join('')}</div>
@@ -178,7 +185,8 @@ function dialSvg(g, show, v) {
   const w = [[-11.25, -6.75, '#ffc814', 2], [-6.75, -2.25, '#ff8a1f', 3], [-2.25, 2.25, '#e0262f', 4], [2.25, 6.75, '#ff8a1f', 3], [6.75, 11.25, '#ffc814', 2]];
   return `<div class="dialbox"><svg class="dial" viewBox="0 0 400 226" role="img" aria-label="Dial"><path d="M14 200 A186 186 0 0 1 386 200Z" fill="url(#h-blue)" stroke="#2b2430" stroke-width="6"/><path d="M28 200 A172 172 0 0 1 372 200Z" fill="#fffdf7"/>${show ? w.map(([a, b, c, n]) => wedge(g.goal + a, g.goal + b, c) + (g.goal + (a + b) / 2 > 1 && g.goal + (a + b) / 2 < 99 ? `<text x="${pt(g.goal + (a + b) / 2, 150).split(' ')[0]}" y="${+pt(g.goal + (a + b) / 2, 150).split(' ')[1] + 5}" text-anchor="middle" font-size="16" fill="${n === 4 ? '#fff' : '#2b2430'}">${n}</text>` : '')).join('') : ''}${v === null ? '' : `<g id="needle" style="transform:rotate(${v * 1.8 - 90}deg);transform-origin:200px 200px"><path d="M200 200 L200 42" stroke="#2b2430" stroke-width="8" stroke-linecap="round"/><path d="M188 58 L200 28 L212 58Z" fill="#2b2430"/></g>`}<circle cx="200" cy="200" r="24" fill="url(#h-red)" stroke="#2b2430" stroke-width="5"/></svg><div class="ends"><b>${esc(g.pair[0])}</b><b>${esc(g.pair[1])}</b></div></div>`;
 }
-const TILT = () => tilt.on ? '<p class="ok">Tilt is on. Try it now: tip the phone up, then down.</p><p id="tiltnow" class="ok" aria-live="off">Level</p>' : `<p>${tilt.msg || (tilt.step2() ? 'When your iPhone asks about motion, choose Allow.' : 'Turn on tilt so you can point the phone up for correct and down for pass.')}</p>${tilt.busy ? '' : uib(tilt.msg ? 'Try tilt again' : tilt.step2() ? 'Finish turning on tilt' : 'Turn on tilt', 'tilt', 'green')}`;
+const TILT = () => tilt.on ? '<p class="ok">Tilt is on. Try it now: tip the phone up, then well down.</p><p id="tiltnow" class="ok" aria-live="off">Level</p>' : `<p>${tilt.msg || (tilt.step2() ? 'When your iPhone asks about motion, choose Allow.' : 'Turn on tilt so you can point the phone up for correct and down for pass.')}</p>${tilt.busy ? '' : uib(tilt.msg ? 'Try tilt again' : tilt.step2() ? 'Finish turning on tilt' : 'Turn on tilt', 'tilt', 'green')}`;
+const BARS = () => isIOS && !homeScreen ? '<p class="small">Safari’s bars in the way? Turn on Portrait Lock in Control Centre. The word still shows sideways, only bigger.</p>' : '';
 
 const SCREEN = {
   taboo: clueScreen({ verb: 'gives clues', tip: 'Keep your screen away from your partner. Rivals see your card on their own phones.',
@@ -188,7 +196,7 @@ const SCREEN = {
       return `${turnline(g.team, a ? `Make ${nm(m)} say it` : `Watch ${nm(g.up)}. Hit buzz if they slip.`)}<div class="tcard"><div class="thead" ${fit(c[0], 44, 150)}>${esc(c[0])}</div><ul>${c.slice(1).map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>${a ? gp(g, a, 'Skip (+1 to rivals)') : ''}${buzz}`;
     } }),
   headsup: clueScreen({ verb: 'guesses', mateVerb: 'gives clues', tip: 'Turn your phone sideways, then hold it to your forehead.', go: 'Ready, start the countdown',
-    pre: (g, a) => `<div class="chips">${Object.keys(DECKS.headsup).map(c => a ? `<button type="button" class="chip ${g.cat === c ? 'on' : ''}" data-a="${esc(JSON.stringify({ t: 'cat', a, c }))}">${esc(c)}</button>` : g.cat === c ? `<span class="chip on">${esc(c)}</span>` : '').join('')}</div>${a ? TILT() : ''}`,
+    pre: (g, a) => `<div class="chips">${Object.keys(DECKS.headsup).map(c => a ? `<button type="button" class="chip ${g.cat === c ? 'on' : ''}" data-a="${esc(JSON.stringify({ t: 'cat', a, c }))}">${esc(c)}</button>` : g.cat === c ? `<span class="chip on">${esc(c)}</span>` : '').join('')}</div>${a ? TILT() + BARS() : ''}`,
     play(g, a, m) {
       if (g.phase === 'count') return `${turnline(g.team, a ? 'Phone on your forehead' : `${nm(g.up)} is getting ready`)}<div class="word" id="bignum"></div>`;
       const can = !local() && teamOf(S, me) === g.team;
@@ -321,8 +329,8 @@ let beat = Date.now();
 setInterval(() => { const dt = Date.now() - beat; beat += dt; if (local() && ui.gating && S.deadline) S.deadline += dt; if (boss() && S.game && S.deadline && Date.now() >= S.deadline) apply({ t: 'timeup', by: me }); tickView(); }, 120);
 
 // ---------- Heads Up: sideways stage and tilt ----------
-const tilt = { on: false, msg: '', busy: false, right: 0, armed: false, zero: null, t: 0, step2: () => !!iosAsk && (WEB || permState === 'granted') };
-const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1); // newer Chrome has requestPermission too
+const tilt = { on: false, msg: '', busy: false, right: 0, armed: false, zero: null, t: 0, step2: () => !!iosAsk && (PARTY || permState === 'granted') };
+// newer Chrome has requestPermission too, but only iPhones need it
 const iosAsk = isIOS && [window.DeviceOrientationEvent, window.DeviceMotionEvent].find(D => typeof D?.requestPermission === 'function');
 let perms = null, permState = '', permsReady = Promise.resolve();
 const readPerm = async () => { try { const r = await perms?.state?.('motion'); permState = typeof r === 'string' ? r : r?.state || r?.motion || ''; } catch {} return permState; };
@@ -335,17 +343,19 @@ function onMotion(e) {
   const a = e.accelerationIncludingGravity; if (!a || a.z == null || Date.now() - tilt.t < 1000) return;
   const n = Math.hypot(a.x, a.y, a.z); if (n < 5 || n > 16) return; const k = (isIOS ? -1 : 1) / n; tilted(a.z * k, a.x * k);
 }
+const DOWN = 50; // degrees below upright, held for a moment, so a dip of the head isn't a pass
 // up: 1 = screen faces the ceiling, 0 = upright on the forehead, -1 = screen faces the floor
 function tilted(up, side) {
   if (!tilt.on) { tilt.on = true; tilt.msg = ''; tilt.busy = false; store.set('tilt', 1); render(); }
   if (Math.abs(side) > .5 && Math.sign(side) !== tilt.right) { tilt.right = Math.sign(side); stage(); }
   const deg = Math.asin(Math.max(-1, Math.min(1, up))) * 180 / Math.PI, now = $('#tiltnow');
-  if (now) { const w = deg > 35 ? 'Up: correct!' : deg < -35 ? 'Down: pass' : 'Level'; if (now.textContent !== w) now.textContent = w; }
+  if (now) { const w = deg > 35 ? 'Up: correct!' : deg < -DOWN ? 'Down: pass' : 'Level'; if (now.textContent !== w) now.textContent = w; }
   const g = S.game, st = $('#stage'); if (!g || g.id !== 'headsup' || g.phase !== 'play' || st.hidden || S.paused) { tilt.armed = false; tilt.zero = null; return; }
   if (tilt.zero === null) tilt.zero = Math.abs(deg) < 35 ? Math.max(-20, Math.min(20, deg)) : 0; // foreheads slope
   const d = deg - tilt.zero;
   if (Math.abs(d) < 25) { if (!tilt.armed && Date.now() - (judge.at || 0) > 400) { tilt.armed = true; st.className = ''; stage(); } }
-  else if (tilt.armed && Math.abs(d) > 35) { tilt.armed = false; judge(d > 0); }
+  else if (tilt.armed && d > 35) { tilt.armed = false; judge(true); }
+  if (deg > -DOWN || !tilt.armed) tilt.low = 0; else if (!tilt.low) tilt.low = Date.now(); else if (Date.now() - tilt.low > 180) { tilt.armed = false; tilt.low = 0; judge(false); }
 }
 const listen = () => { addEventListener('deviceorientation', onTilt); addEventListener('devicemotion', onMotion); };
 function judge(ok) {
@@ -375,7 +385,7 @@ const readyTap = () => iosAsk && !tilt.on && !tilt.tried && (permState === 'gran
 async function askTilt() {
   const say = m => { if (tilt.on) return; tilt.busy = false; tilt.msg = m; render(); };
   const TAP = ' You can still play: tap the right side for correct, the left side to pass.';
-  const APP = `Tilt doesn’t work here. ${WEB ? 'Open the link in Safari.' : 'If this is the Claude app, open the link in Safari or Chrome instead.'}${TAP}`;
+  const APP = 'Tilt doesn’t work here. Try opening the link in Safari.' + TAP;
   if (!window.DeviceOrientationEvent && !window.DeviceMotionEvent) return say(APP);
   tilt.msg = '';
   // iPhones only show their own prompt straight from a tap, so nothing may be awaited before this
@@ -387,7 +397,7 @@ async function askTilt() {
     if (permState !== 'granted') {
       store.set('tilt', 1); try { if (writing || dirty) await save(); } catch {}
       try { await Promise.race([perms.request(['motion']), new Promise(r => setTimeout(r, 30000))]); } catch {} // allowing reloads the page
-      await readPerm(); if (permState !== 'granted') return say('Claude only allows tilt when you’re signed in and tap Allow. Only the phone on the forehead needs this. Tap to try again.' + TAP);
+      await readPerm(); if (permState !== 'granted') return say('Motion isn’t allowed yet. Tap to try again.' + TAP);
     }
     if (iosAsk) { tilt.busy = false; return render(); } // now shows "Finish turning on tilt"
   } else if (iosAsk) { if (!await ask()) say(APP); return; }
@@ -422,6 +432,8 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => pen = 
 // ---------- taps, typing, forms ----------
 const UI = {
   local() { mode = 'local'; store.set('mode', 'local'); if (owner) room?.presence({ away: 1 }).catch(() => {}); S = store.get('local') || V.fresh(); held = null; ui.pick = null; },
+  async share() { const d = { title: 'Christmas Crayon Game Vault', text: `Join my party! Code: ${PARTY.code}`, url: PARTY.link }; try { if (navigator.share) return await navigator.share(d); await navigator.clipboard.writeText(PARTY.link); toast('Link copied'); } catch (e) { if (e.name !== 'AbortError') toast(`Tell them the code: ${PARTY.code}`); } },
+  leave() { if (!owner && S.players.some(p => p.id === me)) send({ t: 'leave', id: me }); setTimeout(PARTY.leave, 400); },
   live() { mode = 'live'; store.set('mode', 'live'); if (owner) room?.presence({ away: null }).catch(() => {}); held = null; ui.pick = null; S = store.get('backup') && owner ? store.get('backup') : V.fresh(); boot2(); },
   iam(id) { me = id; store.set('pid', id); room?.presence({ pid: me }); }, seat(k) { k = +k; const p = S.players.find(p => p.seat === k); if (!ui.pick) { if (p) ui.pick = p.id; } else { if (p?.id !== ui.pick) send({ t: 'seat', id: ui.pick, k }); ui.pick = null; } },
   setup(id) { ui.setup = id; ui.help = null; }, help(id) { ui.help = id; }, close() { if (ui.help) ui.help = null; else ui.setup = null; },
@@ -456,7 +468,12 @@ let teamT; document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.id === 'dial') send({ t: 'dial', a: actor(), ph: 'dial', d: +e.target.value }); });
 document.addEventListener('submit', e => {
   e.preventDefault(); wake(); const f = e.target.dataset.f, v = id => (document.getElementById(id)?.value || '').trim(), done = (...k) => k.forEach(x => { delete drafts[x]; const i = document.getElementById(x); if (i) i.value = ''; }), A = actor(), ph = S.game?.phase;
-  if (f === 'join') { const n = v('name'); if (!n) return $('#name').focus(); store.set('name', n); if (!owner && room && !hostHere()) toast('The host needs to open the page first'); ui.joining = true; clearTimeout(ui.jt); ui.jt = setTimeout(() => { ui.joining = false; render(); }, 6000); send({ t: 'join', id: me, name: n }); }
+  if (f === 'party') {
+    const n = v('name'), c = PARTY.clean(v('code')), join = e.submitter?.value === 'join' || (c && e.submitter?.value !== 'start'); if (!n) { toast('Type your name first'); return $('#name').focus(); }
+    if (join && !PARTY.valid(c)) { toast('The code is five letters'); return $('#code').focus(); }
+    store.set('name', n); store.set('autojoin', Date.now()); return join ? PARTY.join(c) : PARTY.start();
+  }
+  if (f === 'join') { const n = v('name'); if (!n) return $('#name').focus(); store.set('name', n); ui.joining = true; clearTimeout(ui.jt); ui.jt = setTimeout(() => { ui.joining = false; render(); }, 6000); send({ t: 'join', id: me, name: n }); }
   if (f === 'ghost') { const n = v('ghost'); if (!n) return; send({ t: 'join', id: rid(), name: n, ghost: !local() }); done('ghost'); $('#ghost')?.focus(); }
   if (f === 'slips') { const w = [1, 2, 3, 4, 5].map(i => v('slip' + i)); if (w.some(x => !x)) return toast('Fill in all five, or tap Idea'); send({ t: 'slips', a: A, ph, w }); done(...[1, 2, 3, 4, 5].map(i => 'slip' + i)); }
   if (f === 'lie') { const w = [0, 1, 2].map(i => v('lie' + i)); if (w.some(x => !x)) return toast('Write all three first'); if (ui.lie === null) return toast('Mark which one is the lie'); send({ t: 'write', a: A, ph, w, lie: ui.lie }); done('lie0', 'lie1', 'lie2'); ui.lie = null; }
@@ -486,6 +503,15 @@ async function boot2() {
     room.presence({ pid: me, ...(owner ? { host: Date.now(), ...(local() ? { away: 1 } : {}) } : {}) }).catch(() => {}); if (owner) shout();
   } else if (!owner) dead = true;
   drafts.name ??= store.get('name') || ''; last = ''; render(); stayAwake();
+  if (PARTY?.code && room && Date.now() - (store.get('autojoin') || 0) < 60000) { store.set('autojoin', 0); if (!S.players.some(p => p.id === me)) { ui.joining = true; ui.jt = setTimeout(() => { ui.joining = false; render(); }, 12000); render(); send({ t: 'join', id: me, name: store.get('name') || 'Friend' }); } }
+}
+if (PARTY) {
+  let was = false; setInterval(() => { // repeat the state so a missed message heals itself, and say when the link is down
+    if (boss() && !local() && peers.length > 1) shout();
+    const up = PARTY.up(), inParty = !local() && S.players.some(p => p.id === me), e = $('#net');
+    const t = !PARTY.code || !inParty ? '' : !up ? 'Reconnecting…' : !owner && !hostHere() ? 'Waiting for the host’s phone…' : ''; if (e.textContent !== t) e.textContent = t;
+    if (up !== was) { was = up; render(); }
+  }, 2000);
 }
 $('#defs').innerHTML = ART.defs;
 if (local()) S = store.get('local') || V.fresh();
